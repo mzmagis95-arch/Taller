@@ -95,7 +95,7 @@ function list() {
   qi.oninput = e => { q = e.target.value; const pos = e.target.selectionStart; list(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
   $('#qrb').onclick = scan;
   $('#newb').onclick = () => { form = !form; list(); };
-  document.querySelectorAll('.card').forEach(b => b.onclick = () => { sel = +b.dataset.id; form = false; render(); window.scrollTo(0, 0); });
+  document.querySelectorAll('button.card').forEach(b => b.onclick = () => { sel = +b.dataset.id; form = false; render(); window.scrollTo(0, 0); });
   const f = $('#nf'); if (f) f.onsubmit = addVeh;
 }
 
@@ -172,4 +172,4 @@ $('#stop').onclick = () => stopScan && stopScan();
 load(); render();
 </script>
 </body>
-</html
+</html>
