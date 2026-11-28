@@ -16,9 +16,9 @@ main{max-width:640px;margin:0 auto;padding:16px}
 h1{font:700 26px/1.1 "Barlow Condensed",Impact,sans-serif;margin:4px 0 14px;letter-spacing:.02em}
 h2{font-size:15px;margin:22px 0 8px;color:var(--mu);font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-input,textarea,button{font:inherit;color:inherit}
-input,textarea{width:100%;padding:11px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--sf)}
-input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:1px}
+input,textarea,select,button{font:inherit;color:inherit}
+input,textarea,select{width:100%;padding:11px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--sf)}
+input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:1px}
 button{padding:10px 14px;border:1px solid var(--ln);border-radius:8px;background:var(--sf);cursor:pointer;font-weight:600}
 button.pri{background:var(--ac);color:var(--on);border-color:var(--ac)}
 .grow{flex:1;min-width:0}
@@ -130,24 +130,25 @@ function detail(v) {
   <div id="msg">${esc(note)}</div>
   <button class="pri" id="sb">Registrar servicio</button>
   ${form ? `<form id="sf" class="card" style="margin-top:10px"><label>Fecha</label><input name="date" type="date" value="${today()}" required>
+  <label>Tipo de servicio</label><select name="type"><option value="mant">Mantenimiento (renueva el intervalo)</option><option value="gen">Servicio general (no cambia el próximo)</option></select>
   <label>Km al hacer el servicio</label><input name="km" type="number" min="0" value="${v.km}" required>
   <label>Trabajos realizados</label><textarea name="work" rows="3" required placeholder="Aceite, filtro de aceite, filtro de aire..."></textarea>
   <label>Notas</label><input name="notes">
   <div class="row" style="margin-top:12px"><button class="pri">Guardar servicio</button></div></form>` : ''}
   <h2>Historial</h2>
-  ${v.hist.slice().sort((a, b) => b.date.localeCompare(a.date) || b.km - a.km).map(h => `<div class="hist"><b>${dmy(h.date)}</b>, ${km(h.km)} km<div>${esc(h.work)}</div>${h.notes ? `<div class="mu">${esc(h.notes)}</div>` : ''}</div>`).join('') || '<p class="mu">Todavía no hay servicios registrados.</p>'}
+  ${v.hist.slice().sort((a, b) => b.date.localeCompare(a.date) || b.km - a.km).map(h => `<div class="hist"><b>${dmy(h.date)}</b>, ${km(h.km)} km <span class="tag ${h.type === 'gen' ? 'mu' : 'ok'}">${h.type === 'gen' ? 'Servicio general' : 'Mantenimiento'}</span><div>${esc(h.work)}</div>${h.notes ? `<div class="mu">${esc(h.notes)}</div>` : ''}</div>`).join('') || '<p class="mu">Todavía no hay servicios registrados.</p>'}
   <h2>Ajustes</h2>
   <label>Intervalo de mantenimiento (km)</label><input id="int" type="number" min="1" value="${v.int}">
   <h2>QR del vehículo</h2><div id="qr"></div><p class="mu">Contiene la chapa. Imprímelo y pégalo en el vehículo o en la llave.</p>`;
   note = '';
   $('#back').onclick = () => { sel = null; form = false; render(); };
   $('#sb').onclick = () => { form = !form; detail(v); };
-  $('#int').onchange = e => { const i = +e.target.value; if (i > 0) { const last = v.hist.length ? Math.max.apply(null, v.hist.map(h => h.km)) : v.km; v.int = i; v.next = last + i; save(); detail(v); } };
+  $('#int').onchange = e => { const i = +e.target.value; if (i > 0) { const m = v.hist.filter(h => h.type !== 'gen'); const last = m.length ? Math.max.apply(null, m.map(h => h.km)) : v.km; v.int = i; v.next = last + i; save(); detail(v); } };
   const sf = $('#sf');
   if (sf) sf.onsubmit = e => {
     e.preventDefault(); const f = new FormData(sf), k = +f.get('km');
-    v.hist.push({ date: f.get('date'), km: k, work: String(f.get('work')).trim(), notes: String(f.get('notes')).trim() });
-    v.km = Math.max(v.km, k); v.next = k + v.int; save(); form = false; detail(v);
+    v.hist.push({ date: f.get('date'), km: k, type: f.get('type'), work: String(f.get('work')).trim(), notes: String(f.get('notes')).trim() });
+    v.km = Math.max(v.km, k); if (f.get('type') === 'mant') v.next = k + v.int; save(); form = false; detail(v);
   };
   if (window.QRCode) new QRCode($('#qr'), { text: v.plate, width: 132, height: 132 });
 }
