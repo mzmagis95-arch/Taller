@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Control de mantenimiento</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#eceef0;--sf:#fff;--tx:#1d2328;--mu:#5b656d;--ln:#d3d8dc;--ac:#f2c230;--on:#1d2328;--ok:#1f7a53;--wa:#9a6400;--bad:#b83227;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161a;--sf:#1c2227;--tx:#eef1f3;--mu:#98a3ac;--ln:#2e373e;--ok:#4cc38a;--wa:#e8b04a;--bad:#ff7b6e}}
+:root[data-theme="dark"]{--bg:#12161a;--sf:#1c2227;--tx:#eef1f3;--mu:#98a3ac;--ln:#2e373e;--ok:#4cc38a;--wa:#e8b04a;--bad:#ff7b6e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font:700 26px/1.1 "Barlow Condensed",Impact,sans-serif;margin:4px 0 14px;letter-spacing:.02em}
+h2{font-size:15px;margin:22px 0 8px;color:var(--mu);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,textarea,button{font:inherit;color:inherit}
+input,textarea{width:100%;padding:11px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--sf)}
+input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:1px}
+button{padding:10px 14px;border:1px solid var(--ln);border-radius:8px;background:var(--sf);cursor:pointer;font-weight:600}
+button.pri{background:var(--ac);color:var(--on);border-color:var(--ac)}
+.grow{flex:1;min-width:0}
+.card{display:block;width:100%;text-align:left;background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:12px;margin:0 0 8px;font-weight:400}
+.plate{display:inline-block;background:var(--ac);color:var(--on);border:2px solid var(--on);border-radius:6px;padding:0 10px;font:700 24px/1.25 "Barlow Condensed",Impact,sans-serif;letter-spacing:.08em}
+.big{font-size:28px;padding:2px 14px}
+.mu{color:var(--mu);font-size:14px}
+.tag{font-weight:700;font-size:14px}
+.ok{color:var(--ok)}.wa{color:var(--wa)}.bad{color:var(--bad)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.stats div{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:10px}
+.stats b{display:block;font:700 24px/1.1 "Barlow Condensed",Impact,sans-serif}
+label{display:block;font-size:14px;color:var(--mu);margin:10px 0 4px}
+.hist{border-left:3px solid var(--ln);padding:2px 0 2px 12px;margin:0 0 12px}
+#qr{background:#fff;display:inline-block;padding:8px;border-radius:8px}
+#scan{position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+#scan[hidden]{display:none}
+#cam{max-width:100%;max-height:70%}
+#msg{margin:8px 0;color:var(--wa);font-size:14px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="scan" hidden><video id="cam" playsinline muted></video><button id="stop">Cancelar</button></div>
+<script>
+const KEY = 'mant_taller_v1';
+let D = { veh: [] }, sel = null, q = '', note = '', form = false, stopScan = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+const km = n => Number(n).toLocaleString('es');
+const today = () => new Date().toISOString().slice(0, 10);
+const dmy = d => d.split('-').reverse().join('/');
+const left = v => v.next - v.km;
+const status = v => { const l = left(v); return l < 0 ? ['bad', 'Vencido por ' + km(-l) + ' km'] : l <= 500 ? ['wa', 'Faltan ' + km(l) + ' km'] : ['ok', 'Faltan ' + km(l) + ' km']; };
+
+function load() {
+  try { const s = localStorage.getItem(KEY); if (s) { D = JSON.parse(s); return; } } catch (e) {}
+  D = { veh: [{ id: 1, plate: 'AAA123', model: 'Mercedes C220 CDI', client: 'Cliente de ejemplo', phone: '', km: 100000, int: 5000, next: 105000,
+    hist: [{ date: today(), km: 100000, work: 'Cambio de aceite y filtros', notes: 'Registro de ejemplo' }] }] };
+  save();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { note = 'No se pudo guardar en este navegador.'; } }
+
+function openByPlate(code) {
+  const v = D.veh.find(x => norm(x.plate) === norm(code));
+  if (v) { sel = v.id; q = ''; } else { q = code; note = 'No hay un vehículo con esa chapa.'; }
+  render();
+}
+
+function render() {
+  const v = D.veh.find(x => x.id === sel);
+  v ? detail(v) : list();
+}
+
+function list() {
+  const t = q.trim().toLowerCase();
+  const rows = !t ? [] : D.veh.filter(v => [v.plate, v.model, v.client].join(' ').toLowerCase().includes(t) || norm(v.plate).includes(norm(t) || '#'))
+    .sort((a, b) => left(a) - left(b));
+  $('#app').innerHTML = `<h1>Control de mantenimiento</h1>
+  <div class="row"><input id="q" class="grow" placeholder="Buscar por chapa o cliente" value="${esc(q)}" autocomplete="off">
+  <button id="qrb">Escanear QR</button></div>
+  <div id="msg">${esc(note)}</div>
+  <div class="row" style="margin:6px 0 12px"><button class="pri" id="newb">Nuevo vehículo</button></div>
+  ${form ? newForm() : ''}
+  ${t ? `<h2>${rows.length} resultado${rows.length === 1 ? '' : 's'}</h2>` : ''}
+  ${rows.map(v => { const s = status(v); return `<button class="card" data-id="${v.id}">
+    <span class="plate">${esc(v.plate)}</span>
+    <div style="margin-top:6px"><b>${esc(v.model)}</b> <span class="mu">${esc(v.client)}</span></div>
+    <div class="mu">${km(v.km)} km, próximo a los ${km(v.next)} km</div>
+    <div class="tag ${s[0]}">${s[1]}</div></button>`; }).join('') || (t ? '<p class="mu">No hay resultados. Registra el vehículo con el botón Nuevo vehículo.</p>' : '')}`;
+  note = '';
+  const qi = $('#q');
+  qi.oninput = e => { q = e.target.value; const pos = e.target.selectionStart; list(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
+  $('#qrb').onclick = scan;
+  $('#newb').onclick = () => { form = !form; list(); };
+  document.querySelectorAll('.card').forEach(b => b.onclick = () => { sel = +b.dataset.id; form = false; render(); window.scrollTo(0, 0); });
+  const f = $('#nf'); if (f) f.onsubmit = addVeh;
+}
+
+function newForm() {
+  return `<form id="nf" class="card"><label>Chapa</label><input name="plate" required>
+  <label>Marca y modelo</label><input name="model" required placeholder="Ej: Mercedes C220 CDI">
+  <label>Cliente</label><input name="client" required>
+  <label>Teléfono</label><input name="phone" inputmode="tel">
+  <label>Km actual</label><input name="km" type="number" min="0" required>
+  <label>Intervalo de mantenimiento (km)</label><input name="int" type="number" min="1" value="5000" required>
+  <div class="row" style="margin-top:12px"><button class="pri">Guardar vehículo</button></div></form>`;
+}
+
+function addVeh(e) {
+  e.preventDefault();
+  const f = new FormData(e.target), plate = String(f.get('plate')).trim().toUpperCase();
+  if (D.veh.some(v => norm(v.plate) === norm(plate))) { note = 'Ya existe un vehículo con esa chapa.'; return list(); }
+  const k = +f.get('km'), i = +f.get('int');
+  D.veh.push({ id: Date.now(), plate, model: String(f.get('model')).trim(), client: String(f.get('client')).trim(), phone: String(f.get('phone')).trim(), km: k, int: i, next: k + i, hist: [] });
+  save(); form = false; list();
+}
+
+function detail(v) {
+  const s = status(v);
+  $('#app').innerHTML = `<button id="back">Volver</button>
+  <h1 style="margin-top:14px"><span class="plate big">${esc(v.plate)}</span></h1>
+  <div><b>${esc(v.model)}</b></div>
+  <div class="mu">${esc(v.client)}${v.phone ? ', ' + esc(v.phone) : ''}</div>
+  <div class="stats"><div><span class="mu">Km actual</span><b>${km(v.km)}</b></div>
+  <div><span class="mu">Próximo a los</span><b>${km(v.next)}</b></div>
+  <div><span class="mu">Estado</span><b class="${s[0]}" style="font-size:19px">${s[1]}</b></div></div>
+  <div id="msg">${esc(note)}</div>
+  <button class="pri" id="sb">Registrar servicio</button>
+  ${form ? `<form id="sf" class="card" style="margin-top:10px"><label>Fecha</label><input name="date" type="date" value="${today()}" required>
+  <label>Km al hacer el servicio</label><input name="km" type="number" min="0" value="${v.km}" required>
+  <label>Trabajos realizados</label><textarea name="work" rows="3" required placeholder="Aceite, filtro de aceite, filtro de aire..."></textarea>
+  <label>Notas</label><input name="notes">
+  <div class="row" style="margin-top:12px"><button class="pri">Guardar servicio</button></div></form>` : ''}
+  <h2>Historial</h2>
+  ${v.hist.slice().sort((a, b) => b.date.localeCompare(a.date) || b.km - a.km).map(h => `<div class="hist"><b>${dmy(h.date)}</b>, ${km(h.km)} km<div>${esc(h.work)}</div>${h.notes ? `<div class="mu">${esc(h.notes)}</div>` : ''}</div>`).join('') || '<p class="mu">Todavía no hay servicios registrados.</p>'}
+  <h2>Ajustes</h2>
+  <label>Intervalo de mantenimiento (km)</label><input id="int" type="number" min="1" value="${v.int}">
+  <h2>QR del vehículo</h2><div id="qr"></div><p class="mu">Contiene la chapa. Imprímelo y pégalo en el vehículo o en la llave.</p>`;
+  note = '';
+  $('#back').onclick = () => { sel = null; form = false; render(); };
+  $('#sb').onclick = () => { form = !form; detail(v); };
+  $('#int').onchange = e => { const i = +e.target.value; if (i > 0) { const last = v.hist.length ? Math.max.apply(null, v.hist.map(h => h.km)) : v.km; v.int = i; v.next = last + i; save(); detail(v); } };
+  const sf = $('#sf');
+  if (sf) sf.onsubmit = e => {
+    e.preventDefault(); const f = new FormData(sf), k = +f.get('km');
+    v.hist.push({ date: f.get('date'), km: k, work: String(f.get('work')).trim(), notes: String(f.get('notes')).trim() });
+    v.km = Math.max(v.km, k); v.next = k + v.int; save(); form = false; detail(v);
+  };
+  if (window.QRCode) new QRCode($('#qr'), { text: v.plate, width: 132, height: 132 });
+}
+
+async function scan() {
+  if (!('BarcodeDetector' in window)) { note = 'Este navegador no puede escanear QR. Escribe la chapa en el buscador.'; return list(); }
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+  catch (e) { note = 'No se pudo abrir la cámara. Revisa el permiso.'; return list(); }
+  const v = $('#cam'); v.srcObject = st; $('#scan').hidden = false;
+  try { await v.play(); } catch (e) {}
+  let on = true;
+  stopScan = () => { on = false; st.getTracks().forEach(t => t.stop()); $('#scan').hidden = true; };
+  const det = new BarcodeDetector({ formats: ['qr_code'] });
+  while (on) {
+    try { const r = await det.detect(v); if (r.length) { const c = r[0].rawValue; stopScan(); return openByPlate(c); } } catch (e) {}
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+$('#stop').onclick = () => stopScan && stopScan();
+
+load(); render();
+</script>
+</body>
+</html
