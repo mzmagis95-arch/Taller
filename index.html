@@ -21,6 +21,8 @@ input,textarea,select{width:100%;padding:11px 12px;border:1px solid var(--ln);bo
 input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:1px}
 button{padding:10px 14px;border:1px solid var(--ln);border-radius:8px;background:var(--sf);cursor:pointer;font-weight:600}
 button.pri{background:var(--ac);color:var(--on);border-color:var(--ac)}
+button.sm{padding:6px 10px;font-size:14px}
+button.bad{color:var(--bad);border-color:var(--bad)}
 .grow{flex:1;min-width:0}
 .card{display:block;width:100%;text-align:left;background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:12px;margin:0 0 8px;font-weight:400}
 .plate{display:inline-block;background:var(--ac);color:var(--on);border:2px solid var(--on);border-radius:6px;padding:0 10px;font:700 24px/1.25 "Barlow Condensed",Impact,sans-serif;letter-spacing:.08em}
@@ -32,7 +34,7 @@ button.pri{background:var(--ac);color:var(--on);border-color:var(--ac)}
 .stats div{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:10px}
 .stats b{display:block;font:700 24px/1.1 "Barlow Condensed",Impact,sans-serif}
 label{display:block;font-size:14px;color:var(--mu);margin:10px 0 4px}
-.hist{border-left:3px solid var(--ln);padding:2px 0 2px 12px;margin:0 0 12px}
+.hist{border-left:3px solid var(--ln);padding:2px 0 2px 12px;margin:0 0 14px}
 #qr{background:#fff;display:inline-block;padding:8px;border-radius:8px}
 #scan{position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
 #scan[hidden]{display:none}
@@ -43,59 +45,104 @@ label{display:block;font-size:14px;color:var(--mu);margin:10px 0 4px}
 <body>
 <main id="app"></main>
 <div id="scan" hidden><video id="cam" playsinline muted></video><button id="stop">Cancelar</button></div>
-<script>
-const KEY = 'mant_taller_v1';
-let D = { veh: [] }, sel = null, q = '', note = '', form = false, stopScan = null;
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDqJ7AIB8tlOu5-ZUSggLxG6r88nj7FdR0",
+  authDomain: "taller-d53d8.firebaseapp.com",
+  projectId: "taller-d53d8",
+  storageBucket: "taller-d53d8.firebasestorage.app",
+  messagingSenderId: "10987543141",
+  appId: "1:10987543141:web:7d3551b57c7fe2f6af848c"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const COL = 'vehiculos';
+const ref = id => doc(db, COL, id);
+
+let user = null, ready = false, D = { veh: [] }, sel = null, q = '', note = '', form = null, editSvc = null, delAsk = null, unsub = null, stopScan = null;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 const km = n => Number(n).toLocaleString('es');
 const today = () => new Date().toISOString().slice(0, 10);
-const dmy = d => d.split('-').reverse().join('/');
+const dmy = d => String(d).split('-').reverse().join('/');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const left = v => v.next - v.km;
 const status = v => { const l = left(v); return l < 0 ? ['bad', 'Vencido por ' + km(-l) + ' km'] : l <= 500 ? ['wa', 'Faltan ' + km(l) + ' km'] : ['ok', 'Faltan ' + km(l) + ' km']; };
 
-function load() {
-  try { const s = localStorage.getItem(KEY); if (s) { D = JSON.parse(s); return; } } catch (e) {}
-  D = { veh: [{ id: 1, plate: 'AAA123', model: 'Mercedes C220 CDI', client: 'Cliente de ejemplo', phone: '', km: 100000, int: 5000, next: 105000,
-    hist: [{ date: today(), km: 100000, work: 'Cambio de aceite y filtros', notes: 'Registro de ejemplo' }] }] };
-  save();
+async function write(fn, okMsg) {
+  try { await fn(); return true; }
+  catch (e) { note = 'No se pudo guardar. Revisa la conexión e intenta de nuevo.'; return false; }
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { note = 'No se pudo guardar en este navegador.'; } }
 
-function openByPlate(code) {
-  const v = D.veh.find(x => norm(x.plate) === norm(code));
-  if (v) { sel = v.id; q = ''; } else { q = code; note = 'No hay un vehículo con esa chapa.'; }
+onAuthStateChanged(auth, u => {
+  user = u; ready = false; D.veh = []; sel = null; form = null; editSvc = null; delAsk = null;
+  if (unsub) { unsub(); unsub = null; }
+  if (u) {
+    unsub = onSnapshot(collection(db, COL), snap => {
+      D.veh = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      ready = true;
+      const a = document.activeElement;
+      if (!(a && a.closest && a.closest('form'))) render();
+    }, () => { ready = true; note = 'No se pudieron cargar los datos.'; render(); });
+  }
   render();
-}
+});
 
 function render() {
+  if (!user) return login();
+  if (!ready) { $('#app').innerHTML = '<h1>Control de mantenimiento</h1><p class="mu">Cargando...</p>'; return; }
   const v = D.veh.find(x => x.id === sel);
   v ? detail(v) : list();
+}
+
+function login(msg) {
+  $('#app').innerHTML = `<h1>Control de mantenimiento</h1>
+  <form id="lf" class="card"><label>Correo</label><input name="email" type="email" autocomplete="username" required>
+  <label>Contraseña</label><input name="pw" type="password" autocomplete="current-password" required>
+  <div id="msg">${esc(msg || '')}</div>
+  <div class="row" style="margin-top:8px"><button class="pri">Ingresar</button></div></form>`;
+  $('#lf').onsubmit = e => {
+    e.preventDefault(); const f = new FormData(e.target);
+    signInWithEmailAndPassword(auth, String(f.get('email')).trim(), String(f.get('pw')))
+      .catch(() => login('Correo o contraseña incorrectos.'));
+  };
+}
+
+function openByPlate(code) {
+  const v = D.veh.find(x => x.id === norm(code));
+  if (v) { sel = v.id; q = ''; } else { q = code; note = 'No hay un vehículo con esa chapa.'; }
+  render();
 }
 
 function list() {
   const t = q.trim().toLowerCase();
   const rows = !t ? [] : D.veh.filter(v => [v.plate, v.model, v.client].join(' ').toLowerCase().includes(t) || norm(v.plate).includes(norm(t) || '#'))
     .sort((a, b) => left(a) - left(b));
-  $('#app').innerHTML = `<h1>Control de mantenimiento</h1>
+  $('#app').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:14px"><h1 style="margin:0">Control de mantenimiento</h1><button class="sm" id="out">Salir</button></div>
   <div class="row"><input id="q" class="grow" placeholder="Buscar por chapa o cliente" value="${esc(q)}" autocomplete="off">
   <button id="qrb">Escanear QR</button></div>
   <div id="msg">${esc(note)}</div>
   <div class="row" style="margin:6px 0 12px"><button class="pri" id="newb">Nuevo vehículo</button></div>
-  ${form ? newForm() : ''}
+  ${form === 'new' ? newForm() : ''}
+  ${!t && !D.veh.length ? '<p class="mu">Todavía no hay vehículos cargados.</p>' : ''}
   ${t ? `<h2>${rows.length} resultado${rows.length === 1 ? '' : 's'}</h2>` : ''}
-  ${rows.map(v => { const s = status(v); return `<button class="card" data-id="${v.id}">
+  ${rows.map(v => { const s = status(v); return `<button class="card" data-id="${esc(v.id)}">
     <span class="plate">${esc(v.plate)}</span>
     <div style="margin-top:6px"><b>${esc(v.model)}</b> <span class="mu">${esc(v.client)}</span></div>
     <div class="mu">${km(v.km)} km, próximo a los ${km(v.next)} km</div>
     <div class="tag ${s[0]}">${s[1]}</div></button>`; }).join('') || (t ? '<p class="mu">No hay resultados. Registra el vehículo con el botón Nuevo vehículo.</p>' : '')}`;
   note = '';
-  const qi = $('#q');
-  qi.oninput = e => { q = e.target.value; const pos = e.target.selectionStart; list(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
+  $('#out').onclick = () => signOut(auth);
+  $('#q').oninput = e => { q = e.target.value; const pos = e.target.selectionStart; list(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
   $('#qrb').onclick = scan;
-  $('#newb').onclick = () => { form = !form; list(); };
-  document.querySelectorAll('button.card').forEach(b => b.onclick = () => { sel = +b.dataset.id; form = false; render(); window.scrollTo(0, 0); });
+  $('#newb').onclick = () => { form = form === 'new' ? null : 'new'; list(); };
+  document.querySelectorAll('button.card').forEach(b => b.onclick = () => { sel = b.dataset.id; form = null; render(); window.scrollTo(0, 0); });
   const f = $('#nf'); if (f) f.onsubmit = addVeh;
 }
 
@@ -106,20 +153,48 @@ function newForm() {
   <label>Teléfono</label><input name="phone" inputmode="tel">
   <label>Km actual</label><input name="km" type="number" min="0" required>
   <label>Intervalo de mantenimiento (km)</label><input name="int" type="number" min="1" value="5000" required>
+  <label>Próximo mantenimiento a los (km), opcional</label><input name="next" type="number" min="0" placeholder="Si lo dejas vacío: km actual + intervalo">
   <div class="row" style="margin-top:12px"><button class="pri">Guardar vehículo</button></div></form>`;
 }
 
-function addVeh(e) {
+async function addVeh(e) {
   e.preventDefault();
-  const f = new FormData(e.target), plate = String(f.get('plate')).trim().toUpperCase();
-  if (D.veh.some(v => norm(v.plate) === norm(plate))) { note = 'Ya existe un vehículo con esa chapa.'; return list(); }
-  const k = +f.get('km'), i = +f.get('int');
-  D.veh.push({ id: Date.now(), plate, model: String(f.get('model')).trim(), client: String(f.get('client')).trim(), phone: String(f.get('phone')).trim(), km: k, int: i, next: k + i, hist: [] });
-  save(); form = false; list();
+  const f = new FormData(e.target), plate = String(f.get('plate')).trim().toUpperCase(), id = norm(plate);
+  if (!id) { note = 'La chapa no es válida.'; return list(); }
+  if (D.veh.some(v => v.id === id)) { note = 'Ya existe un vehículo con esa chapa.'; return list(); }
+  const k = +f.get('km'), i = +f.get('int'), n = String(f.get('next')).trim();
+  const ok = await write(() => setDoc(ref(id), { plate, model: String(f.get('model')).trim(), client: String(f.get('client')).trim(), phone: String(f.get('phone')).trim(), km: k, int: i, next: n ? +n : k + i, hist: [] }));
+  if (ok) form = null;
+  render();
+}
+
+function svcForm(v) {
+  const e = (v.hist || []).find(x => x.id === editSvc) || {};
+  return `<form id="sf" class="card" style="margin-top:10px"><label>Fecha</label><input name="date" type="date" value="${esc(e.date || today())}" required>
+  <label>Tipo de servicio</label><select name="type"><option value="mant"${e.type !== 'gen' ? ' selected' : ''}>Mantenimiento (renueva el intervalo)</option><option value="gen"${e.type === 'gen' ? ' selected' : ''}>Servicio general (no cambia el próximo)</option></select>
+  <label>Km al hacer el servicio</label><input name="km" type="number" min="0" value="${e.km != null ? e.km : v.km}" required>
+  <label>Trabajos realizados</label><textarea name="work" rows="3" required placeholder="Aceite, filtro de aceite, filtro de aire...">${esc(e.work || '')}</textarea>
+  <label>Notas</label><input name="notes" value="${esc(e.notes || '')}">
+  <div class="row" style="margin-top:12px"><button class="pri">${e.id ? 'Guardar cambios' : 'Guardar servicio'}</button><button type="button" id="cx">Cancelar</button></div></form>`;
+}
+
+function editForm(v) {
+  return `<form id="ef" class="card" style="margin-top:10px"><label>Marca y modelo</label><input name="model" required value="${esc(v.model)}">
+  <label>Cliente</label><input name="client" required value="${esc(v.client)}">
+  <label>Teléfono</label><input name="phone" inputmode="tel" value="${esc(v.phone || '')}">
+  <label>Km actual</label><input name="km" type="number" min="0" required value="${v.km}">
+  <label>Intervalo de mantenimiento (km)</label><input name="int" type="number" min="1" required value="${v.int}">
+  <label>Próximo mantenimiento a los (km)</label><input name="next" type="number" min="0" required value="${v.next}">
+  <div class="row" style="margin-top:12px"><button class="pri">Guardar cambios</button><button type="button" id="cx">Cancelar</button></div></form>`;
+}
+
+function nextFrom(hist, v) {
+  const m = hist.filter(h => h.type !== 'gen');
+  return m.length ? Math.max.apply(null, m.map(h => h.km)) + v.int : v.next;
 }
 
 function detail(v) {
-  const s = status(v);
+  const s = status(v), hist = v.hist || [];
   $('#app').innerHTML = `<button id="back">Volver</button>
   <h1 style="margin-top:14px"><span class="plate big">${esc(v.plate)}</span></h1>
   <div><b>${esc(v.model)}</b></div>
@@ -128,27 +203,48 @@ function detail(v) {
   <div><span class="mu">Próximo a los</span><b>${km(v.next)}</b></div>
   <div><span class="mu">Estado</span><b class="${s[0]}" style="font-size:19px">${s[1]}</b></div></div>
   <div id="msg">${esc(note)}</div>
-  <button class="pri" id="sb">Registrar servicio</button>
-  ${form ? `<form id="sf" class="card" style="margin-top:10px"><label>Fecha</label><input name="date" type="date" value="${today()}" required>
-  <label>Tipo de servicio</label><select name="type"><option value="mant">Mantenimiento (renueva el intervalo)</option><option value="gen">Servicio general (no cambia el próximo)</option></select>
-  <label>Km al hacer el servicio</label><input name="km" type="number" min="0" value="${v.km}" required>
-  <label>Trabajos realizados</label><textarea name="work" rows="3" required placeholder="Aceite, filtro de aceite, filtro de aire..."></textarea>
-  <label>Notas</label><input name="notes">
-  <div class="row" style="margin-top:12px"><button class="pri">Guardar servicio</button></div></form>` : ''}
+  <div class="row"><button class="pri" id="sb">Registrar servicio</button><button id="eb">Editar vehículo</button></div>
+  ${form === 'svc' ? svcForm(v) : ''}${form === 'edit' ? editForm(v) : ''}
   <h2>Historial</h2>
-  ${v.hist.slice().sort((a, b) => b.date.localeCompare(a.date) || b.km - a.km).map(h => `<div class="hist"><b>${dmy(h.date)}</b>, ${km(h.km)} km <span class="tag ${h.type === 'gen' ? 'mu' : 'ok'}">${h.type === 'gen' ? 'Servicio general' : 'Mantenimiento'}</span><div>${esc(h.work)}</div>${h.notes ? `<div class="mu">${esc(h.notes)}</div>` : ''}</div>`).join('') || '<p class="mu">Todavía no hay servicios registrados.</p>'}
-  <h2>Ajustes</h2>
-  <label>Intervalo de mantenimiento (km)</label><input id="int" type="number" min="1" value="${v.int}">
-  <h2>QR del vehículo</h2><div id="qr"></div><p class="mu">Contiene la chapa. Imprímelo y pégalo en el vehículo o en la llave.</p>`;
+  ${hist.slice().sort((a, b) => b.date.localeCompare(a.date) || b.km - a.km).map(h => `<div class="hist"><b>${dmy(h.date)}</b>, ${km(h.km)} km <span class="tag ${h.type === 'gen' ? 'mu' : 'ok'}">${h.type === 'gen' ? 'Servicio general' : 'Mantenimiento'}</span><div>${esc(h.work)}</div>${h.notes ? `<div class="mu">${esc(h.notes)}</div>` : ''}
+    <div class="row" style="margin-top:6px">${delAsk === h.id ? `<span class="mu">¿Eliminar este servicio?</span><button class="sm bad" data-ds="${esc(h.id)}">Sí, eliminar</button><button class="sm" id="dno">No</button>` : `<button class="sm" data-es="${esc(h.id)}">Editar</button><button class="sm" data-ask="${esc(h.id)}">Eliminar</button>`}</div></div>`).join('') || '<p class="mu">Todavía no hay servicios registrados.</p>'}
+  <h2>QR del vehículo</h2><div id="qr"></div><p class="mu">Contiene la chapa. Imprímelo y pégalo en el vehículo o en la llave.</p>
+  <h2>Eliminar vehículo</h2>
+  ${delAsk === 'veh' ? `<p class="mu">Se borrará el vehículo y todo su historial. No se puede deshacer.</p><div class="row"><button class="bad" id="dvy">Sí, eliminar vehículo</button><button id="dno">Cancelar</button></div>` : '<button class="bad" id="dv">Eliminar vehículo</button>'}`;
   note = '';
-  $('#back').onclick = () => { sel = null; form = false; render(); };
-  $('#sb').onclick = () => { form = !form; detail(v); };
-  $('#int').onchange = e => { const i = +e.target.value; if (i > 0) { const m = v.hist.filter(h => h.type !== 'gen'); const last = m.length ? Math.max.apply(null, m.map(h => h.km)) : v.km; v.int = i; v.next = last + i; save(); detail(v); } };
+  $('#back').onclick = () => { sel = null; form = null; editSvc = null; delAsk = null; render(); };
+  $('#sb').onclick = () => { editSvc = null; form = form === 'svc' ? null : 'svc'; detail(v); };
+  $('#eb').onclick = () => { editSvc = null; form = form === 'edit' ? null : 'edit'; detail(v); };
+  const cx = $('#cx'); if (cx) cx.onclick = () => { form = null; editSvc = null; detail(v); };
+  document.querySelectorAll('[data-es]').forEach(b => b.onclick = () => { editSvc = b.dataset.es; form = 'svc'; detail(v); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { delAsk = b.dataset.ask; detail(v); });
+  const dno = $('#dno'); if (dno) dno.onclick = () => { delAsk = null; detail(v); };
+  document.querySelectorAll('[data-ds]').forEach(b => b.onclick = async () => {
+    const old = hist.find(x => x.id === b.dataset.ds), nh = hist.filter(x => x.id !== b.dataset.ds);
+    const data = { hist: nh }; if (old && old.type !== 'gen') data.next = nextFrom(nh, v);
+    await write(() => updateDoc(ref(v.id), data)); delAsk = null; render();
+  });
+  const dv = $('#dv'); if (dv) dv.onclick = () => { delAsk = 'veh'; detail(v); };
+  const dvy = $('#dvy'); if (dvy) dvy.onclick = async () => {
+    const ok = await write(() => deleteDoc(ref(v.id)));
+    if (ok) { sel = null; form = null; } delAsk = null; render();
+  };
   const sf = $('#sf');
-  if (sf) sf.onsubmit = e => {
+  if (sf) sf.onsubmit = async e => {
     e.preventDefault(); const f = new FormData(sf), k = +f.get('km');
-    v.hist.push({ date: f.get('date'), km: k, type: f.get('type'), work: String(f.get('work')).trim(), notes: String(f.get('notes')).trim() });
-    v.km = Math.max(v.km, k); if (f.get('type') === 'mant') v.next = k + v.int; save(); form = false; detail(v);
+    const old = hist.find(x => x.id === editSvc);
+    const item = { id: editSvc || uid(), date: f.get('date'), km: k, type: f.get('type'), work: String(f.get('work')).trim(), notes: String(f.get('notes')).trim() };
+    const nh = old ? hist.map(x => x.id === old.id ? item : x) : hist.concat([item]);
+    const data = { hist: nh, km: Math.max(v.km, k) };
+    if (item.type !== 'gen' || (old && old.type !== 'gen')) data.next = nextFrom(nh, v);
+    const ok = await write(() => updateDoc(ref(v.id), data));
+    if (ok) { form = null; editSvc = null; } render();
+  };
+  const ef = $('#ef');
+  if (ef) ef.onsubmit = async e => {
+    e.preventDefault(); const f = new FormData(ef);
+    const ok = await write(() => updateDoc(ref(v.id), { model: String(f.get('model')).trim(), client: String(f.get('client')).trim(), phone: String(f.get('phone')).trim(), km: +f.get('km'), int: +f.get('int'), next: +f.get('next') }));
+    if (ok) form = null; render();
   };
   if (window.QRCode) new QRCode($('#qr'), { text: v.plate, width: 132, height: 132 });
 }
@@ -169,8 +265,6 @@ async function scan() {
   }
 }
 $('#stop').onclick = () => stopScan && stopScan();
-
-load(); render();
 </script>
 </body>
 </html>
