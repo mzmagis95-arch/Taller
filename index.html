@@ -35,10 +35,11 @@ button.bad{color:var(--bad);border-color:var(--bad)}
 .stats b{display:block;font:700 24px/1.1 "Barlow Condensed",Impact,sans-serif}
 label{display:block;font-size:14px;color:var(--mu);margin:10px 0 4px}
 .hist{border-left:3px solid var(--ln);padding:2px 0 2px 12px;margin:0 0 14px}
-.li{display:grid;grid-template-columns:72px 1fr;gap:6px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--ln)}
-.li .l2{grid-column:1/-1;display:flex;gap:8px;align-items:center}
-.li .l2 .ip{flex:1;min-width:0}
-.li .lt{min-width:84px;text-align:right}
+.li{display:grid;grid-template-columns:44px minmax(0,1fr) 78px 70px;gap:4px;align-items:center;margin-bottom:4px}
+.li input{padding:8px 6px;font-size:15px;min-width:0}
+.li .lt{text-align:right;font-size:14px;overflow:hidden}
+.lh{margin:4px 0 2px;color:var(--mu);font-size:12px}
+.lh .r{text-align:right}
 .tb{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0}
 .tb td{padding:3px 4px;border-bottom:1px solid var(--ln);vertical-align:top}
 .tb .r{text-align:right;white-space:nowrap}
@@ -177,16 +178,17 @@ async function addVeh(e) {
   render();
 }
 
-const itemRow = it => `<div class="li"><input class="iq" type="number" min="0" step="any" inputmode="decimal" value="${esc(it.q)}" placeholder="Cant."><input class="id" value="${esc(it.d)}" placeholder="Descripción"><div class="l2"><input class="ip" type="number" min="0" step="any" inputmode="decimal" value="${esc(it.p)}" placeholder="Precio unitario"><b class="lt">0</b><button type="button" class="sm" data-rm="1">Quitar</button></div></div>`;
+const itemRow = it => `<div class="li"><input class="iq" type="number" min="0" step="any" inputmode="decimal" value="${esc(it.q)}" placeholder="Cant."><input class="id" value="${esc(it.d)}" placeholder="Descripción"><input class="ip" type="number" min="0" step="any" inputmode="decimal" value="${esc(it.p)}" placeholder="Precio"><b class="lt"></b></div>`;
 
 function svcForm(v) {
   const e = (v.hist || []).find(x => x.id === editSvc) || {};
-  const rows = e.items && e.items.length ? e.items : (e.work ? [{ q: 1, d: e.work, p: '' }] : [{ q: 1, d: '', p: '' }]);
+  const rows = e.items && e.items.length ? e.items.slice() : (e.work ? [{ q: 1, d: e.work, p: '' }] : []);
+  while (rows.length < 10) rows.push({ q: '', d: '', p: '' });
   return `<form id="sf" class="card" style="margin-top:10px"><label>Fecha</label><input name="date" type="date" value="${esc(e.date || today())}" required>
   <label>Tipo de servicio</label><select name="type"><option value="mant"${e.type !== 'gen' ? ' selected' : ''}>Mantenimiento (renueva el intervalo)</option><option value="gen"${e.type === 'gen' ? ' selected' : ''}>Servicio general (no cambia el próximo)</option></select>
   <label>Km al hacer el servicio</label><input name="km" type="number" min="0" value="${e.km != null ? e.km : v.km}" required>
-  <label>Trabajos realizados</label><div id="items">${rows.map(itemRow).join('')}</div>
-  <button type="button" class="sm" id="addrow">+ Agregar línea</button>
+  <label>Trabajos realizados</label><div class="li lh"><span>Cant.</span><span>Descripción</span><span>Precio</span><span class="r">Total</span></div>
+  <div id="items">${rows.map(itemRow).join('')}</div>
   <div class="row" style="justify-content:space-between;margin-top:10px"><b>Total</b><b id="tot">0</b></div>
   <label>Notas</label><input name="notes" value="${esc(e.notes || '')}">
   <div class="row" style="margin-top:12px"><button class="pri">${e.id ? 'Guardar cambios' : 'Guardar servicio'}</button><button type="button" id="cx">Cancelar</button></div></form>`;
@@ -207,16 +209,19 @@ function workView(h) {
   return `<table class="tb">${h.items.map(i => `<tr><td>${esc(i.q)}</td><td>${esc(i.d)}</td><td class="r">${money(i.p)}</td><td class="r">${money(i.q * i.p)}</td></tr>`).join('')}<tr class="tt"><td colspan="3">Total</td><td class="r">${money(h.total)}</td></tr></table>`;
 }
 
+const rowVals = r => {
+  const d = r.querySelector('.id').value.trim(), qv = r.querySelector('.iq').value, p = +r.querySelector('.ip').value || 0;
+  return { q: qv === '' ? ((d || p) ? 1 : 0) : (+qv || 0), d, p };
+};
+
 function wireItems() {
   const box = $('#items'); if (!box) return;
   const calc = () => {
     let t = 0;
-    box.querySelectorAll('.li').forEach(r => { const lt = (+r.querySelector('.iq').value || 0) * (+r.querySelector('.ip').value || 0); r.querySelector('.lt').textContent = money(lt); t += lt; });
+    box.querySelectorAll('.li').forEach(r => { const x = rowVals(r), lt = x.q * x.p; r.querySelector('.lt').textContent = lt ? money(lt) : ''; t += lt; });
     $('#tot').textContent = money(t);
   };
   box.oninput = calc;
-  box.onclick = e => { if (e.target.dataset.rm) { if (box.querySelectorAll('.li').length > 1) e.target.closest('.li').remove(); calc(); } };
-  $('#addrow').onclick = () => { box.insertAdjacentHTML('beforeend', itemRow({ q: 1, d: '', p: '' })); calc(); box.lastElementChild.querySelector('.id').focus(); };
   calc();
 }
 
@@ -266,7 +271,7 @@ function detail(v) {
   if (sf) sf.onsubmit = async e => {
     e.preventDefault(); const f = new FormData(sf), k = +f.get('km');
     const old = hist.find(x => x.id === editSvc);
-    const items = Array.from(document.querySelectorAll('#items .li')).map(r => ({ q: +r.querySelector('.iq').value || 0, d: r.querySelector('.id').value.trim(), p: +r.querySelector('.ip').value || 0 })).filter(i => i.d);
+    const items = Array.from(document.querySelectorAll('#items .li')).map(rowVals).filter(i => i.d);
     if (!items.length) { $('#msg').textContent = 'Agrega al menos un trabajo con descripción.'; window.scrollTo(0, 0); return; }
     const total = items.reduce((t, i) => t + i.q * i.p, 0);
     const item = { id: editSvc || uid(), date: f.get('date'), km: k, type: f.get('type'), items, total, work: items.map(i => i.q + ' ' + i.d).join(', '), notes: String(f.get('notes')).trim() };
