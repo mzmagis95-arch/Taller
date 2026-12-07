@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Consulta de mantenimiento</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eceef0;--sf:#fff;--tx:#1d2328;--mu:#5b656d;--ln:#d3d8dc;--ac:#f2c230;--on:#1d2328;--ok:#1f7a53;--wa:#9a6400;--bad:#b83227;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161a;--sf:#1c2227;--tx:#eef1f3;--mu:#98a3ac;--ln:#2e373e;--ok:#4cc38a;--wa:#e8b04a;--bad:#ff7b6e}}
+:root[data-theme="dark"]{--bg:#12161a;--sf:#1c2227;--tx:#eef1f3;--mu:#98a3ac;--ln:#2e373e;--ok:#4cc38a;--wa:#e8b04a;--bad:#ff7b6e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:480px;margin:0 auto;padding:16px}
+h1{font:700 26px/1.1 "Barlow Condensed",Impact,sans-serif;margin:4px 0 14px;letter-spacing:.02em}
+.row{display:flex;gap:8px;align-items:center}
+input,button{font:inherit;color:inherit}
+input{width:100%;padding:11px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--sf);text-transform:uppercase}
+input:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:1px}
+button{padding:10px 14px;border:1px solid var(--ac);border-radius:8px;background:var(--ac);color:var(--on);cursor:pointer;font-weight:700}
+label{display:block;font-size:14px;color:var(--mu);margin:0 0 4px}
+.grow{flex:1;min-width:0}
+.card{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:14px;margin:0 0 12px}
+.plate{display:inline-block;background:var(--ac);color:var(--on);border:2px solid var(--on);border-radius:6px;padding:2px 14px;font:700 30px/1.25 "Barlow Condensed",Impact,sans-serif;letter-spacing:.08em}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 10px}
+.stats div{border:1px solid var(--ln);border-radius:10px;padding:10px}
+.stats span{font-size:14px;color:var(--mu)}
+.stats b{display:block;font:700 28px/1.1 "Barlow Condensed",Impact,sans-serif}
+.mu{color:var(--mu);font-size:14px}
+.st{font-weight:700;font-size:17px}
+.ok{color:var(--ok)}.wa{color:var(--wa)}.bad{color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+<h1>Consulta de mantenimiento</h1>
+<form id="f" class="card">
+  <label for="p">Chapa del vehículo</label>
+  <div class="row"><input id="p" class="grow" placeholder="Ej: AAA123" autocomplete="off" autocapitalize="characters"><button>Consultar</button></div>
+</form>
+<div id="out"></div>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDqJ7AIB8tlOu5-ZUSggLxG6r88nj7FdR0",
+  authDomain: "taller-d53d8.firebaseapp.com",
+  projectId: "taller-d53d8",
+  storageBucket: "taller-d53d8.firebasestorage.app",
+  messagingSenderId: "10987543141",
+  appId: "1:10987543141:web:7d3551b57c7fe2f6af848c"
+};
+const db = getFirestore(initializeApp(firebaseConfig));
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+const km = n => Number(n).toLocaleString('es');
+const dmy = d => String(d).split('-').reverse().join('/');
+
+async function consulta(raw) {
+  const id = norm(raw), out = $('#out');
+  if (!id) { out.innerHTML = ''; return; }
+  out.innerHTML = '<p class="mu">Buscando...</p>';
+  try {
+    const s = await getDoc(doc(db, 'publico', id));
+    if (!s.exists()) { out.innerHTML = '<div class="card">No encontramos esa chapa. Revisa que esté bien escrita o consulta en el taller.</div>'; return; }
+    const v = s.data();
+    let st = '', cls = 'mu';
+    if (v.next == null) st = 'Todavía no hay un mantenimiento registrado.';
+    else { const l = v.next - v.km; if (l < 0) { st = 'Mantenimiento vencido por ' + km(-l) + ' km.'; cls = 'bad'; } else if (l <= 500) { st = 'Mantenimiento próximo: faltan ' + km(l) + ' km.'; cls = 'wa'; } else { st = 'Faltan ' + km(l) + ' km para el próximo mantenimiento.'; cls = 'ok'; } }
+    out.innerHTML = `<div class="card"><span class="plate">${esc(v.plate)}</span>
+      <div class="stats"><div><span>Km actual</span><b>${km(v.km)}</b></div><div><span>Próximo mantenimiento</span><b>${v.next == null ? '—' : km(v.next)}</b></div></div>
+      <div class="st ${cls}">${st}</div>
+      <p class="mu">El km es el último registrado en el taller${v.upd ? ', actualizado el ' + dmy(v.upd) : ''}.</p></div>`;
+  } catch (e) {
+    out.innerHTML = '<div class="card">No se pudo consultar. Revisa tu conexión e intenta de nuevo.</div>';
+  }
+}
+
+$('#f').onsubmit = e => { e.preventDefault(); consulta($('#p').value); };
+const p0 = new URLSearchParams(location.search).get('p');
+if (p0) { $('#p').value = p0; consulta(p0); }
+</script>
+</body>
+</html>
