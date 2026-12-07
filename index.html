@@ -79,10 +79,10 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const COL = 'vehiculos';
+const COL = 'vehiculos', PUBC = 'publico';
 const ref = id => doc(db, COL, id);
 
-let user = null, ready = false, D = { veh: [] }, sel = null, q = '', note = '', busy = '', form = null, editSvc = null, delAsk = null, view = 'list', pending = null, unsub = null, stopScan = null, draft = null;
+let user = null, ready = false, D = { veh: [] }, sel = null, q = '', note = '', busy = '', form = null, editSvc = null, delAsk = null, view = 'list', pending = null, unsub = null, unsubP = null, stopScan = null, draft = null, PUB = {}, pubReady = false, syncing = false, dirty = false;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -94,6 +94,7 @@ const dmyMs = ms => ms ? new Date(ms).toLocaleDateString('es') : '';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const left = v => v.next == null ? 1e12 : v.next - v.km;
 const status = v => { if (v.next == null) return ['mu', 'Sin mantenimiento registrado']; const l = left(v); return l < 0 ? ['bad', 'Vencido por ' + km(-l) + ' km'] : l <= 500 ? ['wa', 'Faltan ' + km(l) + ' km'] : ['ok', 'Faltan ' + km(l) + ' km']; };
+const clientLink = v => new URL('cliente.html', location.href).href + '?p=' + encodeURIComponent(v.plate);
 const act = () => D.veh.filter(v => !v.deleted);
 const trashCount = () => D.veh.reduce((n, v) => n + (v.deleted ? 1 : (v.trash || []).length), 0);
 const LB = 'mant_ultimo_respaldo';
@@ -130,18 +131,46 @@ async function write(fn) {
 }
 
 onAuthStateChanged(auth, u => {
-  user = u; ready = false; D.veh = []; sel = null; form = null; editSvc = null; delAsk = null; view = 'list'; pending = null;
+  user = u; ready = false; pubReady = false; PUB = {}; D.veh = []; sel = null; form = null; editSvc = null; delAsk = null; view = 'list'; pending = null;
   if (unsub) { unsub(); unsub = null; }
+  if (unsubP) { unsubP(); unsubP = null; }
   if (u) {
     unsub = onSnapshot(collection(db, COL), snap => {
       D.veh = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       ready = true;
       const a = document.activeElement;
       if (!(a && a.closest && a.closest('form'))) render();
+      syncPublic();
     }, () => { ready = true; note = 'No se pudieron cargar los datos.'; render(); });
+    unsubP = onSnapshot(collection(db, PUBC), snap => {
+      PUB = {}; snap.docs.forEach(d => { PUB[d.id] = d.data(); });
+      pubReady = true; syncPublic();
+    }, () => {});
   }
   render();
 });
+
+/* Copia pública (solo chapa, km y próximo) para la página del cliente */
+async function syncPublic() {
+  if (!user || !ready || !pubReady) return;
+  if (syncing) { dirty = true; return; }
+  syncing = true;
+  try {
+    do {
+      dirty = false;
+      const A = act(), ids = new Set(A.map(v => v.id));
+      for (const v of A) {
+        const p = PUB[v.id], nx = v.next == null ? null : v.next;
+        if (!p || p.km !== v.km || (p.next == null ? null : p.next) !== nx || p.plate !== v.plate) {
+          const data = { plate: v.plate, km: v.km, next: nx, upd: today() };
+          await setDoc(doc(db, PUBC, v.id), data); PUB[v.id] = data;
+        }
+      }
+      for (const id of Object.keys(PUB)) if (!ids.has(id)) { await deleteDoc(doc(db, PUBC, id)); delete PUB[id]; }
+    } while (dirty);
+  } catch (e) {}
+  syncing = false;
+}
 
 function render() {
   if (!user) return login();
@@ -165,8 +194,10 @@ function login(msg) {
 }
 
 function openByPlate(code) {
-  const v = act().find(x => x.id === norm(code));
-  if (v) { sel = v.id; q = ''; } else { q = code; note = 'No hay un vehículo con esa chapa.'; }
+  let c = String(code);
+  try { const pp = new URL(c).searchParams.get('p'); if (pp) c = pp; } catch (e) {}
+  const v = act().find(x => x.id === norm(c));
+  if (v) { sel = v.id; q = ''; } else { q = c; note = 'No hay un vehículo con esa chapa.'; }
   render();
 }
 
@@ -484,7 +515,7 @@ function detail(v) {
   <h2>Historial</h2>
   ${hist.slice().sort((a, b) => b.date.localeCompare(a.date) || b.km - a.km).map(h => `<div class="hist"><b>${dmy(h.date)}</b>, ${km(h.km)} km <span class="tag ${h.type === 'gen' ? 'mu' : 'ok'}">${h.type === 'gen' ? 'Servicio general' : 'Mantenimiento'}</span>${workView(h)}${h.notes ? `<div class="mu">${esc(h.notes)}</div>` : ''}${(h.photos || []).length ? `<div class="pstrip">${h.photos.map(id => `<img class="th" data-ph="${esc(id)}" alt="Foto">`).join('')}</div>` : ''}
     <div class="row" style="margin-top:6px">${delAsk === h.id ? `<span class="mu">¿Mover a la papelera?</span><button class="sm bad" data-ds="${esc(h.id)}">Sí, eliminar</button><button class="sm" id="dno">No</button>` : `<button class="sm" data-es="${esc(h.id)}">Editar</button><button class="sm" data-ask="${esc(h.id)}">Eliminar</button>`}</div></div>`).join('') || '<p class="mu">Todavía no hay servicios registrados.</p>'}
-  <h2>QR del vehículo</h2><div id="qr"></div><p class="mu">Contiene la chapa. Imprímelo y pégalo en el vehículo o en la llave.</p>
+  <h2>QR del vehículo</h2><div id="qr"></div><p class="mu">Al escanearlo, el cliente ve solo la chapa, el km y el próximo mantenimiento. Imprímelo y pégalo en el vehículo o en la llave.</p><p class="mu" style="word-break:break-all">${esc(clientLink(v))}</p>
   <h2>Eliminar vehículo</h2>
   ${delAsk === 'veh' ? `<p class="mu">Se moverá a la papelera con todo su historial. Podrás restaurarlo desde ahí.</p><div class="row"><button class="bad" id="dvy">Sí, eliminar vehículo</button><button id="dno">Cancelar</button></div>` : '<button class="bad" id="dv">Eliminar vehículo</button>'}`;
   note = '';
@@ -534,7 +565,7 @@ function detail(v) {
     const ok = await write(() => updateDoc(ref(v.id), { model: String(f.get('model')).trim(), client: String(f.get('client')).trim(), phone: String(f.get('phone')).trim(), km: +f.get('km'), int: +f.get('int'), next: f.get('next') === '' ? null : +f.get('next') }));
     if (ok) form = null; render();
   };
-  if (window.QRCode) new QRCode($('#qr'), { text: v.plate, width: 132, height: 132 });
+  if (window.QRCode) new QRCode($('#qr'), { text: clientLink(v), width: 176, height: 176, correctLevel: QRCode.CorrectLevel.M });
 }
 
 async function scan() {
