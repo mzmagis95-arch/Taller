@@ -33,7 +33,8 @@ label{display:block;font-size:14px;color:var(--mu);margin:0 0 4px}
 </head>
 <body>
 <main>
-<h1>Consulta de mantenimiento</h1>
+<picture><source srcset="logo-claro.png" media="(prefers-color-scheme: dark)"><img src="logo-oscuro.png" alt="Taller GS" style="display:block;margin:0 auto 12px;width:150px;max-width:55%;height:auto" onerror="this.parentNode.style.display='none'"></picture>
+<h1 style="text-align:center">Consulta de mantenimiento</h1>
 <form id="f" class="card">
   <label for="p">Chapa del vehículo</label>
   <div class="row"><input id="p" class="grow" placeholder="Ej: AAA123" autocomplete="off" autocapitalize="characters"><button>Consultar</button></div>
