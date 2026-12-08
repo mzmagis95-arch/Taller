@@ -98,7 +98,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const left = v => v.next == null ? 1e12 : v.next - v.km;
 const status = v => { if (v.next == null) return ['mu', 'Sin mantenimiento registrado']; const l = left(v); return l < 0 ? ['bad', 'Vencido por ' + km(-l) + ' km'] : l <= 500 ? ['wa', 'Faltan ' + km(l) + ' km'] : ['ok', 'Faltan ' + km(l) + ' km']; };
 const clientLink = v => new URL('cliente.html', location.href).href + '?p=' + encodeURIComponent(v.plate);
-const logo = w => `<img class="logo-lt" src="./logo-oscuro.png" alt="Taller GS" style="margin:0 auto 12px;width:${w}px;max-width:60%;height:auto" onerror="this.style.display='none'"><img class="logo-dk" src="./logo-claro.png" alt="Taller GS" style="margin:0 auto 12px;width:${w}px;max-width:60%;height:auto" onerror="this.style.display='none'">`;
+const logo = w => `<img class="logo-lt" src="./logo-oscuro.png" alt="Taller GS" style="margin:0 auto 12px;width:${w}px;max-width:85%;height:auto" onerror="this.style.display='none'"><img class="logo-dk" src="./logo-claro.png" alt="Taller GS" style="margin:0 auto 12px;width:${w}px;max-width:85%;height:auto" onerror="this.style.display='none'">`;
 const act = () => D.veh.filter(v => !v.deleted);
 const trashCount = () => D.veh.reduce((n, v) => n + (v.deleted ? 1 : (v.trash || []).length), 0);
 const LB = 'mant_ultimo_respaldo';
@@ -185,7 +185,7 @@ function render() {
 }
 
 function login(msg) {
-  $('#app').innerHTML = `${logo(170)}<h1 style="text-align:center">Control de mantenimiento</h1>
+  $('#app').innerHTML = `${logo(240)}<h1 style="text-align:center">Control de mantenimiento</h1>
   <form id="lf" class="card"><label>Correo</label><input name="email" type="email" autocomplete="username" required>
   <label>Contraseña</label><input name="pw" type="password" autocomplete="current-password" required>
   <div id="msg">${esc(msg || '')}</div>
@@ -210,7 +210,7 @@ function list() {
   const rows = !t ? [] : A.filter(v => [v.plate, v.model, v.client].join(' ').toLowerCase().includes(t) || norm(v.plate).includes(norm(t) || '#'))
     .sort((a, b) => left(a) - left(b));
   const tc = trashCount(), lb = lastBackup();
-  $('#app').innerHTML = `${logo(110)}<div class="row" style="justify-content:space-between;margin-bottom:14px"><h1 style="margin:0">Control de mantenimiento</h1><button class="sm" id="out">Salir</button></div>
+  $('#app').innerHTML = `${logo(160)}<div class="row" style="justify-content:space-between;margin-bottom:14px"><h1 style="margin:0">Control de mantenimiento</h1><button class="sm" id="out">Salir</button></div>
   <div class="row"><input id="q" class="grow" placeholder="Buscar por chapa o cliente" value="${esc(q)}" autocomplete="off">
   <button id="qrb">Escanear QR</button></div>
   <div id="msg">${esc(note)}</div>${busy ? `<p class="mu">${esc(busy)}</p>` : ''}
