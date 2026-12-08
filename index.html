@@ -98,7 +98,10 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const left = v => v.next == null ? 1e12 : v.next - v.km;
 const status = v => { if (v.next == null) return ['mu', 'Sin mantenimiento registrado']; const l = left(v); return l < 0 ? ['bad', 'Vencido por ' + km(-l) + ' km'] : l <= 500 ? ['wa', 'Faltan ' + km(l) + ' km'] : ['ok', 'Faltan ' + km(l) + ' km']; };
 const clientLink = v => new URL('cliente.html', location.href).href + '?p=' + encodeURIComponent(v.plate);
-const logo = w => `<img class="logo-lt" src="./logo-oscuro.png" alt="Taller GS" style="margin:0 auto 12px;width:${w}px;max-width:85%;height:auto" onerror="this.style.display='none'"><img class="logo-dk" src="./logo-claro.png" alt="Taller GS" style="margin:0 auto 12px;width:${w}px;max-width:85%;height:auto" onerror="this.style.display='none'">`;
+const logo = (w, inline = false) => {
+  const st = inline ? `width:${w}px;max-width:45%;height:auto;flex-shrink:0` : `margin:0 auto 12px;width:${w}px;max-width:85%;height:auto`;
+  return `<img class="logo-lt" src="./logo-oscuro.png" alt="Taller GS" style="${st}" onerror="this.style.display='none'"><img class="logo-dk" src="./logo-claro.png" alt="Taller GS" style="${st}" onerror="this.style.display='none'">`;
+};
 const act = () => D.veh.filter(v => !v.deleted);
 const trashCount = () => D.veh.reduce((n, v) => n + (v.deleted ? 1 : (v.trash || []).length), 0);
 const LB = 'mant_ultimo_respaldo';
@@ -507,9 +510,14 @@ function wirePhotos() {
 function detail(v) {
   const s = status(v), hist = v.hist || [];
   $('#app').innerHTML = `<button id="back">Volver</button>
-  <h1 style="margin-top:14px"><span class="plate big">${esc(v.plate)}</span></h1>
-  <div><b>${esc(v.model)}</b></div>
-  <div class="mu">${esc(v.client)}${v.phone ? ', ' + esc(v.phone) : ''}</div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px">
+    <div>
+      <h1 style="margin:0 0 8px"><span class="plate big">${esc(v.plate)}</span></h1>
+      <div><b>${esc(v.model)}</b></div>
+      <div class="mu">${esc(v.client)}${v.phone ? ', ' + esc(v.phone) : ''}</div>
+    </div>
+    ${logo(160, true)}
+  </div>
   <div class="stats"><div><span class="mu">Km actual</span><b>${km(v.km)}</b></div>
   <div><span class="mu">Próximo a los</span><b>${v.next == null ? '—' : km(v.next)}</b></div>
   <div><span class="mu">Estado</span><b class="${s[0]}" style="font-size:19px">${s[1]}</b></div></div>
