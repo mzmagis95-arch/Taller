@@ -137,8 +137,15 @@ function downloadQr(plate) {
   if (!box) return;
   const srcCanvas = box.querySelector('canvas');
   const srcImg = box.querySelector('img');
-  const drawAndSave = source => {
-    const size = 260, pad = 24, topH = 44, botH = 32;
+  const loadLogo = () => new Promise(res => {
+    const lg = new Image();
+    lg.onload = () => res(lg);
+    lg.onerror = () => res(null);
+    lg.src = './logo-oscuro.png';
+  });
+  const drawAndSave = async source => {
+    const lg = await loadLogo();
+    const size = 260, pad = 24, topH = 44, botH = lg ? 64 : 32;
     const c = document.createElement('canvas');
     c.width = size + pad * 2;
     c.height = size + pad * 2 + topH + botH;
@@ -150,9 +157,16 @@ function downloadQr(plate) {
     ctx.textAlign = 'center';
     ctx.fillText(plate, c.width / 2, pad + 26);
     ctx.drawImage(source, pad, pad + topH, size, size);
-    ctx.fillStyle = '#5b656d';
-    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText('TALLER GS', c.width / 2, pad + topH + size + 24);
+    if (lg && lg.naturalWidth) {
+      const maxW = 190, maxH = 48;
+      const sc = Math.min(maxW / lg.naturalWidth, maxH / lg.naturalHeight);
+      const lw = Math.round(lg.naturalWidth * sc), lh = Math.round(lg.naturalHeight * sc);
+      ctx.drawImage(lg, (c.width - lw) / 2, pad + topH + size + 12 + (maxH - lh) / 2, lw, lh);
+    } else {
+      ctx.fillStyle = '#5b656d';
+      ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+      ctx.fillText('TALLER GS', c.width / 2, pad + topH + size + 24);
+    }
     const a = document.createElement('a');
     a.download = `QR-${norm(plate) || 'vehiculo'}.png`;
     a.href = c.toDataURL('image/png');
